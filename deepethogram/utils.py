@@ -20,10 +20,9 @@ log = logging.getLogger(__name__)
 
 
 def load_yaml(filename: Union[str, os.PathLike]) -> dict:
-    """Simple wrapper around yaml.load to load yaml files as dictionaries"""
+    """Load a YAML file using only standard YAML types."""
     with open(filename, "r") as f:
-        dictionary = yaml.load(f, Loader=yaml.Loader)
-    return dictionary
+        return yaml.safe_load(f)
 
 
 def get_minimum_learning_rate(optimizer):

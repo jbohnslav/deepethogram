@@ -9,6 +9,7 @@ from typing import Union
 import h5py
 import numpy as np
 import pandas as pd
+import yaml
 from omegaconf import DictConfig, OmegaConf
 from tqdm import tqdm
 
@@ -917,6 +918,28 @@ def get_weightfile_from_rundir(rundir: Union[os.PathLike, str]) -> str:
         return None
 
 
+class _LegacyModelMetadataLoader(yaml.SafeLoader):
+    """Skip unused Python-specific fields in historical model hyperparameters."""
+
+    _unused_fields = {
+        "crop_size": "tag:yaml.org,2002:python/tuple",
+        "reduction_factor": "tag:yaml.org,2002:python/object/apply:numpy.core.multiarray.scalar",
+    }
+
+    def construct_document(self, node):
+        if isinstance(node, yaml.MappingNode):
+            node.value = [
+                (key, value)
+                for key, value in node.value
+                if not (
+                    isinstance(key, yaml.ScalarNode)
+                    and key.tag == "tag:yaml.org,2002:str"
+                    and self._unused_fields.get(key.value) == value.tag
+                )
+            ]
+        return super().construct_document(node)
+
+
 def get_weights_from_model_path(model_path: Union[str, os.PathLike]) -> dict:
     """Finds absolute path to weight files for each model type and architecture
 
@@ -952,14 +975,15 @@ def get_weights_from_model_path(model_path: Union[str, os.PathLike]) -> dict:
 
     model_weights = {"flow_generator": {}, "feature_extractor": {}, "sequence": {}}
     for rundir in rundirs:
-        # for backwards compatibility
-        paramfile = os.path.join(rundir, "hyperparameters.yaml")
-        if not os.path.isfile(paramfile):
+        legacy_paramfile = os.path.join(rundir, "hyperparameters.yaml")
+        if os.path.isfile(legacy_paramfile):
+            with open(legacy_paramfile, "r") as f:
+                params = yaml.load(f, Loader=_LegacyModelMetadataLoader)
+        else:
             paramfile = os.path.join(rundir, "config.yaml")
-
             if not os.path.isfile(paramfile):
                 continue
-        params = utils.load_yaml(paramfile)
+            params = utils.load_yaml(paramfile)
         if params is None:
             continue
         # this horrible if-else tree is for backwards compatability with how I used to save config files
